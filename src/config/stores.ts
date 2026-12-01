@@ -31,7 +31,7 @@ export const TRACKED_STORES: StoreConfig[] = [
     category: 'VANCOUVER_LGS',
     baseUrl: 'https://houseofcards.ca',
     logoUrl: 'https://cdn.shopify.com/s/files/1/0270/8258/8240/files/HOC_Logo_Stacked_Colour_200x.png',
-    pollIntervalSeconds: 120,
+    pollIntervalSeconds: 240,
     enabled: true,
     channelKey: 'bc-local-shops',
     vancouverLocations: [
@@ -305,7 +305,7 @@ export const TRACKED_STORES: StoreConfig[] = [
     category: 'CANADIAN_TCG_ONLINE',
     baseUrl: 'https://store.401games.ca',
     logoUrl: 'https://store.401games.ca/cdn/shop/files/401_New_Logo_Horizontal_-_White_Background.png',
-    pollIntervalSeconds: 90,
+    pollIntervalSeconds: 180,
     enabled: true,
     channelKey: 'bc-local-shops'
   },
@@ -315,7 +315,7 @@ export const TRACKED_STORES: StoreConfig[] = [
     category: 'CANADIAN_TCG_ONLINE',
     baseUrl: 'https://hobbiesville.com',
     logoUrl: 'https://hobbiesville.com/cdn/shop/files/HV_Logomark_Final_2022.png',
-    pollIntervalSeconds: 90,
+    pollIntervalSeconds: 180,
     enabled: true,
     channelKey: 'bc-local-shops'
   },
@@ -325,7 +325,7 @@ export const TRACKED_STORES: StoreConfig[] = [
     category: 'CANADIAN_TCG_ONLINE',
     baseUrl: 'https://www.facetofacegames.com',
     logoUrl: 'https://www.facetofacegames.com/cdn/shop/files/F2F_LOGO_NAV_2022.png',
-    pollIntervalSeconds: 120,
+    pollIntervalSeconds: 240,
     enabled: true,
     channelKey: 'bc-local-shops'
   }

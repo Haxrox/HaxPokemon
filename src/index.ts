@@ -1,14 +1,8 @@
 import './polyfill.js';
 import 'dotenv/config';
 import { createDiscordClient } from './client.js';
-import { TRACKED_STORES } from './config/stores.js';
 import { BaseStoreMonitor } from './monitors/base.js';
-import { BestBuyMonitor } from './monitors/bestbuyMonitor.js';
-import { GameStopMonitor } from './monitors/gamestopMonitor.js';
-import { PokemonCenterMonitor } from './monitors/pokemonCenterMonitor.js';
-import { ShopifyMonitor } from './monitors/shopifyMonitor.js';
-import { WalmartMonitor } from './monitors/walmartMonitor.js';
-import { WooCommerceMonitor } from './monitors/woocommerceMonitor.js';
+import { createMonitors } from './monitors/factory.js';
 import { StockDatabase } from './services/db.js';
 import { StockManager } from './services/stockManager.js';
 
@@ -21,30 +15,7 @@ const db = new StockDatabase();
 const stockManager = new StockManager(db);
 
 // 2. Initialize Store Monitors
-const monitors: BaseStoreMonitor[] = [];
-
-for (const store of TRACKED_STORES) {
-  if (!store.enabled) continue;
-
-  if (store.id === 'zephyr-epic') {
-    monitors.push(new WooCommerceMonitor(store));
-  } else if (store.id === 'bestbuy-ca') {
-    monitors.push(new BestBuyMonitor(store));
-  } else if (store.id === 'gamestop-ca') {
-    monitors.push(new GameStopMonitor(store));
-  } else if (store.id === 'pokemoncenter-ca') {
-    monitors.push(new PokemonCenterMonitor(store));
-  } else if (store.id === 'walmart-ca') {
-    monitors.push(new WalmartMonitor(store));
-  } else if (
-    store.id === 'house-of-cards' || 
-    store.id === '401-games' || 
-    store.id === 'hobbiesville' || 
-    store.id === 'facetoface-games'
-  ) {
-    monitors.push(new ShopifyMonitor(store));
-  }
-}
+const monitors: BaseStoreMonitor[] = createMonitors();
 
 console.log(`[Init] Loaded ${monitors.length} store monitors for Canada & Metro Vancouver.`);
 
@@ -57,29 +28,34 @@ stockManager.addListener(async (event) => {
 });
 
 // 4. Polling Scheduler Engine with Jitter
-const timers: ReturnType<typeof setTimeout>[] = [];
+const timers = new Set<ReturnType<typeof setTimeout>>();
+let isShuttingDown = false;
+
+function scheduleNextPoll(monitor: BaseStoreMonitor, delayMs: number) {
+  if (isShuttingDown) return;
+
+  const timer = setTimeout(async () => {
+    timers.delete(timer);
+    if (isShuttingDown) return;
+
+    await runMonitorPoll(monitor);
+
+    // Add ±15% jitter so requests don't fire on a rigid bot-like cadence
+    const baseMs = monitor.storeConfig.pollIntervalSeconds * 1000;
+    const jitterFactor = 0.85 + Math.random() * 0.30;
+    scheduleNextPoll(monitor, Math.round(baseMs * jitterFactor));
+  }, delayMs);
+
+  timers.add(timer);
+}
 
 function startPollingEngine() {
   console.log('[Scheduler] Starting stock polling loop...');
 
   for (const monitor of monitors) {
-    const intervalMs = monitor.storeConfig.pollIntervalSeconds * 1000;
-    
-    // Initial run with slight staggered delay
-    const initialDelayMs = Math.floor(Math.random() * 5000) + 1000;
-
-    const timer = setTimeout(async () => {
-      await runMonitorPoll(monitor);
-
-      // Recurring interval
-      const intervalTimer = setInterval(async () => {
-        await runMonitorPoll(monitor);
-      }, intervalMs);
-
-      timers.push(intervalTimer);
-    }, initialDelayMs);
-
-    timers.push(timer);
+    // Initial run with staggered delay (1s - 15s) to avoid burst traffic at startup
+    const initialDelayMs = Math.floor(Math.random() * 14000) + 1000;
+    scheduleNextPoll(monitor, initialDelayMs);
   }
 }
 
@@ -119,7 +95,9 @@ if (token && token !== 'your_bot_token_here') {
 // 6. Graceful Shutdown
 function handleShutdown() {
   console.log('\n[Shutdown] Stopping polling loops and closing database...');
-  for (const t of timers) clearInterval(t);
+  isShuttingDown = true;
+  for (const t of timers) clearTimeout(t);
+  timers.clear();
   client.destroy();
   db.close();
   console.log('[Shutdown] Bot safely shut down.');

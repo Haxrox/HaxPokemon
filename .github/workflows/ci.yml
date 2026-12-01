@@ -67,6 +67,10 @@ jobs:
           DATABASE_PATH: ":memory:"
         run: npm test
 
+      - name: Check Store Monitors (Non-Blocking Warnings)
+        if: matrix.node-version == '22.x'
+        run: npm run check:monitors
+
   ci-gate:
     name: CI Gate
     needs: [security-audit, build-and-test]

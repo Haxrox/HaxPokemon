@@ -1,5 +1,5 @@
 import { ProductStockItem, StoreConfig } from '../types/index.js';
-import { BaseStoreMonitor } from './base.js';
+import { BaseStoreMonitor, HttpError } from './base.js';
 
 interface ShopifyVariant {
   id: number;
@@ -37,15 +37,20 @@ export class ShopifyMonitor extends BaseStoreMonitor {
     let url = `${this.storeConfig.baseUrl}${this.collectionPath}`;
     const items: ProductStockItem[] = [];
 
+    const requestHeaders = {
+      'Accept': 'application/json',
+      'Referer': this.storeConfig.baseUrl
+    };
+
     try {
       let jsonText: string;
       try {
-        jsonText = await this.fetchSafe(url);
+        jsonText = await this.fetchSafe(url, requestHeaders);
       } catch (err: any) {
-        // If specific collection 404s, fall back to global products
-        if (this.collectionPath !== '/products.json?limit=50') {
+        // Only fall back to global products if the specific collection returned 404 (not on 429/403/network errors)
+        if (err instanceof HttpError && err.status === 404 && this.collectionPath !== '/products.json?limit=50') {
           url = `${this.storeConfig.baseUrl}/products.json?limit=50`;
-          jsonText = await this.fetchSafe(url);
+          jsonText = await this.fetchSafe(url, requestHeaders);
         } else {
           throw err;
         }
@@ -87,9 +92,9 @@ export class ShopifyMonitor extends BaseStoreMonitor {
 
       this.updateHealthSuccess(items.length, inStockCount);
       return items;
-    } catch (err) {
+    } catch (err: any) {
       this.updateHealthError(err);
-      console.error(`[ShopifyMonitor] Error polling ${this.storeConfig.name}:`, err);
+      this.logErrorOnce(err?.message || String(err));
       return [];
     }
   }

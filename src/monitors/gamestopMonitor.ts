@@ -65,7 +65,9 @@ export class GameStopMonitor extends BaseStoreMonitor {
       return items;
     } catch (err: any) {
       this.updateHealthError(err);
-      this.logErrorOnce(err.message || 'DNS / Network lookup issue');
+      const causeMsg = err?.cause?.code || err?.cause?.message;
+      const detail = causeMsg ? `${err.message} (${causeMsg})` : (err?.message || 'DNS / Network lookup issue');
+      this.logErrorOnce(detail);
       return [];
     }
   }
