@@ -26,9 +26,15 @@ function parseRetryAfterMs(headerValue: string | null): number | undefined {
   return undefined;
 }
 
+export interface CachedFetchResult {
+  notModified: boolean;
+  body: string;
+}
+
 export abstract class BaseStoreMonitor {
   public storeConfig: StoreConfig;
   protected health: MonitorHealthStatus;
+  private responseCache = new Map<string, { etag?: string; lastModified?: string }>();
 
   constructor(storeConfig: StoreConfig) {
     this.storeConfig = storeConfig;
@@ -49,16 +55,16 @@ export abstract class BaseStoreMonitor {
   }
 
   /**
-   * Safe HTTP fetch wrapper with rotated User-Agent, timeout, and error handling
+   * Conditional HTTP fetch using ETag / Last-Modified headers so unchanged
+   * responses return 304 Not Modified without re-downloading or parsing.
    */
-  protected async fetchSafe(url: string, headers: Record<string, string> = {}): Promise<string> {
+  protected async fetchWithCache(url: string, headers: Record<string, string> = {}): Promise<CachedFetchResult> {
     const userAgents = [
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
     ];
 
     const randomUa = userAgents[Math.floor(Math.random() * userAgents.length)];
-
     const isJsonRequest = headers['Accept']?.includes('application/json') || headers['accept']?.includes('application/json');
     const defaultHeaders: Record<string, string> = isJsonRequest
       ? {
@@ -86,21 +92,46 @@ export abstract class BaseStoreMonitor {
           'Upgrade-Insecure-Requests': '1'
         };
 
+    const cached = this.responseCache.get(url);
+    const conditionalHeaders: Record<string, string> = {};
+    if (cached?.etag) conditionalHeaders['If-None-Match'] = cached.etag;
+    if (cached?.lastModified) conditionalHeaders['If-Modified-Since'] = cached.lastModified;
+
     const res = await fetch(url, {
       method: 'GET',
       headers: {
         ...defaultHeaders,
+        ...conditionalHeaders,
         ...headers
       },
       signal: AbortSignal.timeout(15000)
     });
+
+    if (res.status === 304) {
+      return { notModified: true, body: '' };
+    }
 
     if (!res.ok) {
       const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'));
       throw new HttpError(res.status, retryAfterMs);
     }
 
-    return await res.text();
+    const etag = res.headers.get('etag') ?? undefined;
+    const lastModified = res.headers.get('last-modified') ?? undefined;
+    if (etag || lastModified) {
+      this.responseCache.set(url, { etag, lastModified });
+    }
+
+    return { notModified: false, body: await res.text() };
+  }
+
+  /**
+   * Safe HTTP fetch wrapper with rotated User-Agent, timeout, and error handling
+   */
+  protected async fetchSafe(url: string, headers: Record<string, string> = {}): Promise<string> {
+    this.responseCache.delete(url);
+    const { body } = await this.fetchWithCache(url, headers);
+    return body;
   }
 
   protected consecutiveErrors = 0;

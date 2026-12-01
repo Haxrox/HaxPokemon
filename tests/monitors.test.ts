@@ -114,4 +114,44 @@ describe('ShopifyMonitor & BaseStoreMonitor rate-limit handling', () => {
       expect(monitor.getHealth().storeId).toBe(monitor.storeConfig.id);
     }
   });
+
+  it('sends If-None-Match ETag and handles 304 Not Modified cleanly', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            products: [
+              {
+                id: 202,
+                title: 'Pokemon TCG Prismatic Evolutions ETB',
+                handle: 'prismatic-etb',
+                vendor: 'House of Cards',
+                product_type: 'TCG',
+                created_at: '2026-01-01T00:00:00Z',
+                published_at: '2026-01-01T00:00:00Z',
+                variants: [{ id: 2, title: 'Default', price: '79.99', sku: 'PE-ETB', available: true }],
+                images: []
+              }
+            ]
+          }),
+          { status: 200, headers: { ETag: '"abc123"' } }
+        )
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 304 }));
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const monitor = new ShopifyMonitor(mockStore);
+    const first = await monitor.poll();
+    expect(first).toHaveLength(1);
+
+    const second = await monitor.poll();
+    expect(second).toEqual([]);
+    expect(monitor.getHealth().status).toBe('ONLINE');
+    expect(monitor.getHealth().totalProductsChecked).toBe(1);
+
+    const [, secondInit] = fetchMock.mock.calls[1];
+    expect((secondInit?.headers as Record<string, string>)['If-None-Match']).toBe('"abc123"');
+  });
 });

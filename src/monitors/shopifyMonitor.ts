@@ -43,20 +43,25 @@ export class ShopifyMonitor extends BaseStoreMonitor {
     };
 
     try {
-      let jsonText: string;
+      let result;
       try {
-        jsonText = await this.fetchSafe(url, requestHeaders);
+        result = await this.fetchWithCache(url, requestHeaders);
       } catch (err: any) {
         // Only fall back to global products if the specific collection returned 404 (not on 429/403/network errors)
         if (err instanceof HttpError && err.status === 404 && this.collectionPath !== '/products.json?limit=50') {
           url = `${this.storeConfig.baseUrl}/products.json?limit=50`;
-          jsonText = await this.fetchSafe(url, requestHeaders);
+          result = await this.fetchWithCache(url, requestHeaders);
         } else {
           throw err;
         }
       }
 
-      const data: ShopifyProductsResponse = JSON.parse(jsonText);
+      if (result.notModified) {
+        this.updateHealthSuccess(this.health.totalProductsChecked, this.health.itemsInStock);
+        return [];
+      }
+
+      const data: ShopifyProductsResponse = JSON.parse(result.body);
 
       let inStockCount = 0;
 

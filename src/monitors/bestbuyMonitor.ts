@@ -30,7 +30,7 @@ export class BestBuyMonitor extends BaseStoreMonitor {
 
   public async poll(): Promise<ProductStockItem[]> {
     // Best Buy Canada public search API endpoint
-    const url = `https://www.bestbuy.ca/api/v2/json/search?query=pokemon%20trading%20card&lang=en-CA&postalCode=${this.postalCode}&pageSize=40`;
+    const url = `https://www.bestbuy.ca/api/v2/json/search?query=pokemon%20cards&lang=en-CA&postalCode=${this.postalCode}&pageSize=40`;
     const items: ProductStockItem[] = [];
 
     try {
